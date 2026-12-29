@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Gruppenkasse</title>
+<meta name="claude:search" content="Gemeinsame Kasse für Gruppen, die Ausgaben teilen: Reise, WG, Feier. Man trägt ein, wer was bezahlt hat, teilt gleich, nach Anteilen oder nach Beträgen auf und sieht als Flussdiagramm, wer wem wie viel schuldet, mit möglichst wenigen Überweisungen. Dunkles, ruhiges Design in Petrol. Auch: Ausgaben teilen, Kostenteiler, Schuldenrechner, expense splitter, ähnlich wie Splitwise oder Tricount.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;600;700&family=Chivo+Mono:wght@400;600&display=swap">
+<style>
+:root{--bg:#0a2127;--band:#11363f;--feld:#0d2a32;--linie:#2b5660;--ink:#eaf4f2;--leise:#a3c2c3;--soll:#ff9379;--haben:#8be0d8}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;color-scheme:dark;background:var(--bg);color:var(--ink);font:16px/1.5 Chivo,system-ui,sans-serif;overflow-x:clip}
+h1,h2,p,ol,ul{margin:0;padding:0}ol,ul{list-style:none}
+h1{font-size:clamp(32px,5vw,48px);line-height:1.05;font-weight:700;letter-spacing:-.02em;overflow-wrap:anywhere}
+h2{font-size:21px;line-height:1.2;font-weight:700}
+.zahl{font-family:"Chivo Mono",ui-monospace,monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.leise{color:var(--leise)}
+.band{padding:clamp(24px,4vw,48px) max(5vw,16px)}.band>*{max-width:1160px;margin-inline:auto}
+button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:6px}
+button{cursor:pointer;background:none;border:1px solid var(--linie);padding:8px 14px}
+button:hover{border-color:var(--leise)}
+button.voll{background:var(--ink);color:#0a2127;border-color:var(--ink);font-weight:600}button.voll:hover{background:#fff}
+input,select{width:100%;background:var(--feld);border:1px solid var(--linie);padding:8px 12px}
+input::placeholder{color:#7fa3a6}
+:focus-visible{outline:2px solid var(--haben);outline-offset:2px}
+label{display:block;font-weight:600;font-size:15px}label>input,label>select{margin-top:5px;font-weight:400;font-size:16px}
+.fehler{color:var(--soll)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--band);padding:12px max(5vw,16px);border-bottom:1px solid var(--linie)}
+header nav{max-width:1160px;margin:auto;display:flex;gap:8px;overflow-x:auto;align-items:center;padding:3px}
+header b{flex:none;margin-right:10px}
+header button{flex:none;max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-color:transparent;color:var(--leise)}
+@media(max-width:600px){header nav:has(#tabs button) b{display:none}}
+header button[aria-current=true]{background:var(--bg);color:var(--ink);font-weight:600}
+</style>
+<header><nav aria-label="Kassen"><b>Gruppenkasse</b><span id="tabs" style="display:contents"></span><button id="neu" type="button" hidden>Neue Kasse</button></nav></header>
+
+<p id="laden" class="band leise" role="status">Kassen werden geladen …</p>
+
+<style>
+html,body{height:100%}body{display:flex;flex-direction:column}body>*{flex:none}
+#start{background:var(--band);flex:1 0 auto;display:grid;align-content:center}#start>div{width:100%}
+#start>div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(28px,5vw,72px);align-items:center}
+#start form{display:grid;gap:16px;margin-top:24px}
+#start form div{display:flex;gap:10px;flex-wrap:wrap}
+figure{margin:0}figcaption{color:var(--leise);font-size:14px;margin-top:10px}
+svg{display:block;width:100%;overflow:visible}
+svg text{fill:var(--ink);font:600 15px Chivo,sans-serif}svg .z{font:400 14px "Chivo Mono",monospace}
+@media(max-width:820px){#start>div{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section id="start" class="band" hidden><div>
+  <div>
+    <h1>Wer schuldet wem wie viel?</h1>
+    <p class="leise" style="margin-top:12px">Lege eine Kasse an, tragt eure Ausgaben ein, und am Ende bleiben so wenige Überweisungen wie möglich.</p>
+    <form id="nk" autocomplete="off">
+      <label>Name der Kasse<input id="nkname" maxlength="60" placeholder="Silvester an der Ostsee"></label>
+      <label>Wer ist dabei?<input id="nkleute" maxlength="400" placeholder="Namen mit Komma trennen"></label>
+      <p id="nkf" class="fehler" role="alert" hidden></p>
+      <div><button class="voll">Kasse anlegen</button><button type="button" id="nkab" hidden>Abbrechen</button></div>
+    </form>
+  </div>
+  <figure><svg id="bsp" role="img"></svg><figcaption>Beispiel mit erfundenen Namen: Aus vielen Ausgaben zu fünft werden drei Überweisungen.</figcaption></figure>
+</div></section>
+
+<style>
+#oben{background:var(--band)}
+#oben header,#kopf{display:flex;justify-content:space-between;align-items:end;gap:16px 40px;flex-wrap:wrap}
+#satz{font-size:18px;margin-top:8px}
+#summe{text-align:right}#summe .zahl{display:block;font-size:clamp(24px,3.4vw,34px);line-height:1.15}
+#fluss{margin-block:clamp(24px,4vw,44px)}
+.pole{display:flex;justify-content:space-between;color:var(--leise);font-size:15px;margin-top:clamp(20px,3vw,32px)}
+.pole+#fluss{margin-top:10px}
+#ueb li{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;padding:10px 0;border-top:1px solid var(--linie)}
+#ueb li>span:first-child{flex:1 1 170px;overflow-wrap:anywhere}#ueb .zahl{font-weight:600;font-size:18px}
+#kopie{margin-top:14px}
+@media(max-width:600px){#summe{text-align:left}}
+</style>
+<main id="kasse" hidden>
+<section id="oben" class="band">
+  <div id="kopf"><div><h1 id="name"></h1><p id="satz" role="status"></p></div>
+  <p id="summe"><span class="leise">Ausgaben gesamt</span><span id="gesamt" class="zahl"></span></p></div>
+  <div id="bild"><p class="pole"><span>zahlt noch</span><span>bekommt noch</span></p>
+  <svg id="fluss" role="img"></svg>
+  <ol id="ueb"></ol>
+  <button type="button" id="kopie">Abrechnung für den Chat kopieren</button></div>
+</section>
+
+<style>
+#mitte{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(32px,5vw,72px);align-items:start}
+#f{display:grid;gap:16px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#f>*{grid-column:1/-1}#f>.halb{grid-column:auto}
+fieldset{border:0;margin:0;padding:0}legend{font-weight:600;font-size:15px;padding:0;margin-bottom:6px}
+.wahl{display:flex;border:1px solid var(--linie);border-radius:6px;overflow:hidden}
+.wahl label{flex:1;text-align:center;font-weight:400;cursor:pointer;padding:10px 4px;min-height:44px;color:var(--leise)}
+.wahl input{position:absolute;opacity:0;width:1px;min-height:0;height:1px;margin:0;padding:0}
+.wahl label:has(:checked){background:var(--band);color:var(--ink);font-weight:600}.wahl label:has(:focus-visible){outline:2px solid var(--haben);outline-offset:-2px}
+#teile li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;min-height:48px;border-bottom:1px solid var(--linie)}
+#teile label{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px;font-weight:400;overflow-wrap:anywhere}
+#teile input[type=checkbox]{width:20px;height:20px;min-height:0;margin:0;accent-color:var(--haben);flex:none}
+#teile input[type=text]{width:88px;text-align:right;margin:0 0 0 auto;flex:none}
+#teile output{min-width:84px;text-align:right}
+#f .tat{display:flex;gap:10px;flex-wrap:wrap}
+#listekopf{display:flex;justify-content:space-between;align-items:center;gap:12px 20px;flex-wrap:wrap;margin-bottom:12px}
+#listekopf input{width:200px}
+#liste li{border-top:1px solid var(--linie);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px}
+#liste b{overflow-wrap:anywhere}#liste .zahl{font-size:17px;text-align:right}
+#liste small{font-size:14px;color:var(--leise);overflow-wrap:anywhere;align-self:center}
+#liste div{display:flex;gap:4px;justify-content:end}#liste button{border:0;color:var(--leise);padding:4px 8px;font-size:14px;text-decoration:underline;text-underline-offset:3px}#liste button:hover{color:var(--ink)}
+@media(max-width:820px){#mitte{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band"><div id="mitte">
+  <form id="f" autocomplete="off">
+    <h2 id="ftitel">Ausgabe eintragen</h2>
+    <label>Wofür?<input id="ft" maxlength="80" placeholder="Einkauf, Tanken, Pizza"></label>
+    <label class="halb">Betrag in Euro<input id="fc" class="zahl" inputmode="text" maxlength="60" placeholder="0,00"></label>
+    <label class="halb">Bezahlt von<select id="fp"></select></label>
+    <label>Datum (leer heißt heute)<input id="fd" type="date"></label>
+    <fieldset><legend>Aufteilen</legend><div class="wahl">
+      <label><input type="radio" name="m" id="mg" value="g" checked>Gleich</label>
+      <label><input type="radio" name="m" id="ma" value="a">Anteile</label>
+      <label><input type="radio" name="m" id="mb" value="b">Beträge</label></div>
+      <ul id="teile"></ul><p id="rest" class="leise" style="font-size:14px;margin-top:8px"></p></fieldset>
+    <p id="ff" class="fehler" role="alert" hidden></p>
+    <div class="tat"><button class="voll" id="fok">Eintragen</button><button type="button" id="fab" hidden>Abbrechen</button></div>
+  </form>
+  <div>
+    <div id="listekopf"><h2>Alle Einträge</h2><input id="q" type="search" placeholder="Suchen" aria-label="Einträge durchsuchen" hidden></div>
+    <ul id="liste"></ul>
+  </div>
+</div></section>
+
+<style>
+#unten{background:var(--feld)}
+#unten>div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,6fr);gap:clamp(32px,5vw,72px);align-items:start}
+table{width:100%;border-collapse:collapse;margin-top:12px}th,td{text-align:right;padding:10px 0 10px 10px;border-top:1px solid var(--linie);font-weight:400}thead th{border:0;color:var(--leise);font-size:14px}
+th:first-child{text-align:left;padding-left:0;overflow-wrap:anywhere}
+#leute li,#plus{display:flex;gap:8px;margin-top:8px}#leute input,#plus input{flex:1}
+@media(max-width:820px){#unten>div{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:420px){td.zahl{font-size:14px}}
+</style>
+<section id="unten" class="band"><div>
+  <div><h2>Pro Person</h2><table><thead><tr><th>Name</th><th>ausgelegt</th><th>eigener Anteil</th></tr></thead><tbody id="pp"></tbody></table></div>
+  <div><h2>Kasse bearbeiten</h2>
+    <label style="margin-top:14px">Name der Kasse<input id="kname" maxlength="60"></label>
+    <p style="font-weight:600;font-size:15px;margin-top:18px">Personen</p><ul id="leute"></ul>
+    <form id="plus" autocomplete="off"><input id="pneu" maxlength="40" placeholder="Weitere Person" aria-label="Weitere Person"><button>Hinzufügen</button></form>
+    <button type="button" id="weg" style="margin-top:22px">Kasse löschen</button></div>
+</div></section>
+</main>
+
+<style>
+footer{font-size:14px;color:var(--leise)}footer.band{padding-block:20px 90px}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);width:max-content;max-width:calc(100vw - 32px);background:var(--ink);color:#0a2127;border-radius:8px;padding:8px 8px 8px 16px;display:flex;align-items:center;gap:12px;min-height:52px;box-shadow:0 8px 28px #0008}
+#toast button{border-color:#0a212755;font-weight:600;flex:none}
+</style>
+<footer class="band"><p id="ort"></p></footer>
+<div id="toast" role="status" hidden><span id="ttext"></span><button type="button" id="tundo">Rückgängig</button></div>
+
+<script>
+{
+const $=i=>document.getElementById(i), claude=window.claude;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const eur=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
+const roh=c=>(c/100).toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
+const neuId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const heute=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+const datum=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:+m[1]===new Date().getFullYear()?undefined:'numeric'}):''};
+
+/* Rechnen: alles in ganzen Cent */
+function zahl(s){
+  s=String(s).replace(/[\s€]/g,'');
+  if(s.includes(','))s=s.replace(/\./g,'').replace(',','.');
+  else if(/^\d{1,3}(\.\d{3})+$/.test(s))s=s.replace(/\./g,'');
+  return /^\d+(\.\d*)?$|^\.\d+$/.test(s)?+s:NaN;
+}
+const cent=s=>String(s).split('+').reduce((a,x)=>a+Math.round(zahl(x)*100),0);
+function teile(c,v,salz){
+  const k=Object.keys(v).filter(i=>v[i]>0).sort(), W=k.reduce((a,i)=>a+v[i],0), r={};
+  if(!W)return r;
+  let h=0;for(const z of String(salz))h=(h*31+z.charCodeAt(0))>>>0;
+  const x=k.map((i,n)=>{const g=c*v[i]/W,f=Math.floor(g+1e-7);r[i]=f;return{i,b:g-f,o:(n+h)%k.length}});
+  let rest=c-k.reduce((a,i)=>a+r[i],0);
+  x.sort((a,b)=>Math.abs(b.b-a.b)>1e-6?b.b-a.b:a.o-b.o);
+  for(let n=0;rest>0;n++,rest--)r[x[n%x.length].i]++;
+  return r;
+}
+function bilanz(leute,posten){
+  const s={},ausg={},ant={};let summe=0;
+  for(const p of leute)s[p.id]=ausg[p.id]=ant[p.id]=0;
+  for(const e of posten){
+    const c=Math.round(+e.c);if(!(c>0)||!(e.p in s))continue;
+    if(e.k==='z'){if(e.an in s){s[e.p]+=c;s[e.an]-=c}continue}
+    const v={};for(const i in e.v||{})if(i in s)v[i]=+e.v[i]||0;
+    const t=teile(c,v,e.id);if(!Object.keys(t).length)continue;
+    s[e.p]+=c;ausg[e.p]+=c;summe+=c;
+    for(const i in t){s[i]-=t[i];ant[i]+=t[i]}
+  }
+  return{s,ausg,ant,summe};
+}
+/* Wenigste Überweisungen: in möglichst viele Gruppen zerlegen, die sich selbst ausgleichen */
+function ausgleich(s){
+  const ids=Object.keys(s).filter(i=>s[i]!==0),n=ids.length,gruppen=[];
+  if(n&&n<=15){
+    const N=1<<n,sum=new Float64Array(N),dp=new Int8Array(N);
+    for(let m=1;m<N;m++){
+      const l=31-Math.clz32(m&-m);sum[m]=sum[m&(m-1)]+s[ids[l]];
+      let b=0;for(let i=0;i<n;i++)if(m>>i&1)b=Math.max(b,dp[m^1<<i]);
+      dp[m]=b+(sum[m]===0?1:0);
+    }
+    let m=N-1,g;
+    while(m){
+      if(sum[m]===0)gruppen.push(g=[]);
+      const z=dp[m]-(sum[m]===0?1:0);
+      for(let i=0;i<n;i++)if(m>>i&1&&dp[m^1<<i]===z){g.push(ids[i]);m^=1<<i;break}
+    }
+  }else if(n)gruppen.push(ids);
+  const u=[];
+  for(const g of gruppen){
+    const r=g.map(i=>({i,b:s[i]}));
+    for(;;){
+      r.sort((a,b)=>a.b-b.b);const a=r[0],z=r[r.length-1];
+      if(!(a.b<0&&z.b>0))break;
+      const c=Math.min(-a.b,z.b);a.b+=c;z.b-=c;u.push({von:a.i,an:z.i,c});
+    }
+  }
+  return u.sort((a,b)=>b.c-a.c);
+}
+
+/* Flussbild: links wer zahlt, rechts wer bekommt */
+function fluss(svg,name,s,u){
+  const W=svg.clientWidth;if(!W||!u.length){svg.innerHTML='';return}
+  const L=Math.min(150,Math.max(88,W*.24)),T=u.reduce((a,x)=>a+x.c,0),k=Math.min(230,W*.5)/T,kurz=t=>{const m=Math.floor(L/8.6);return t.length>m?t.slice(0,m-1)+'…':t};
+  const seite=vz=>{const l=Object.keys(s).filter(i=>s[i]*vz>0).sort((a,b)=>Math.abs(s[b])-Math.abs(s[a]));let y=0;const r={};for(const i of l){const h=Math.max(3,Math.abs(s[i])*k),f=Math.max(h,40);r[i]={y:y+(f-h)/2,h,m:y+f/2,o:0};y+=f+16}return{r,H:y-16}};
+  const A=seite(-1),B=seite(1),H=Math.max(A.H,B.H);
+  for(const x of[A,B])for(const i in x.r){x.r[i].y+=(H-x.H)/2;x.r[i].m+=(H-x.H)/2}
+  const x1=L+10,x2=W-L-10,mx=(x1+x2)/2,gid=svg.id+'g';
+  const o=[...u].sort((a,b)=>B.r[a.an].m-B.r[b.an].m||A.r[a.von].m-A.r[b.von].m);
+  const p=o.map(x=>({...x,h:x.c*k})), a0={},b0={};
+  for(const x of p){x.y1=A.r[x.von].y+(a0[x.von]||0);a0[x.von]=(a0[x.von]||0)+x.h}
+  for(const x of[...p].sort((a,b)=>A.r[a.von].m-A.r[b.von].m)){x.y2=B.r[x.an].y+(b0[x.an]||0);b0[x.an]=(b0[x.an]||0)+x.h}
+  const knoten=(r,x,anker,tx,f)=>Object.entries(r).map(([i,q])=>`<rect x="${x}" y="${q.y}" width="5" height="${q.h}" fill="var(--${f})"/><text x="${tx}" y="${q.m-4}" text-anchor="${anker}">${esc(kurz(name(i)))}</text><text class="z" x="${tx}" y="${q.m+15}" text-anchor="${anker}" style="fill:var(--${f})">${eur(Math.abs(s[i]))}</text>`).join('');
+  svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.style.height=H+'px';
+  svg.setAttribute('aria-label',u.map(x=>`${name(x.von)} zahlt ${name(x.an)} ${eur(x.c)}`).join(', '));
+  svg.innerHTML=`<defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="${x1}" x2="${x2}" y1="0" y2="0"><stop stop-color="#ff9379" stop-opacity=".78"/><stop offset="1" stop-color="#8be0d8" stop-opacity=".78"/></linearGradient></defs>`+
+    p.map(x=>{const h=Math.max(1.5,x.h-1);return`<path fill="url(#${gid})" d="M${x1} ${x.y1}C${mx} ${x.y1} ${mx} ${x.y2} ${x2} ${x.y2}V${x.y2+h}C${mx} ${x.y2+h} ${mx} ${x.y1+h} ${x1} ${x.y1+h}Z"/>`}).join('')+
+    knoten(A.r,L+3,'start',0,'soll')+knoten(B.r,W-L-8,'end',W,'haben');
+}
+
+/* Speicher: gemeinsame Datenbank, sonst nur dieser Browser */
+function lokal(){
+  let D={k:{},p:{}};try{D=JSON.parse(localStorage.getItem('gruppenkasse'))||D}catch{}
+  let kc,pc,pg;
+  const los=async()=>{try{localStorage.setItem('gruppenkasse',JSON.stringify(D))}catch{}zeig()};
+  const l=o=>Object.entries(o||{}).map(([id,d])=>({...d,id})),zeig=()=>{kc?.(l(D.k));pc?.(l(D.p[pg]))};
+  return{art:'lokal',kassen(f){kc=f;f(l(D.k))},posten(g,f){pg=g;pc=f;f(l(D.p[g]));return()=>{pc=null}},
+    setK(i,d){D.k[i]=d;return los()},updK(i,d){D.k[i]={...D.k[i],...d,leute:{...D.k[i].leute,...d.leute}};return los()},
+    async delK(i){delete D.k[i];delete D.p[i];return los()},
+    setP(g,i,d){(D.p[g]??={})[i]=d;return los()},delP(g,i){delete D.p[g]?.[i];return los()}};
+}
+function geteilt(db){
+  const K=db.collection('kassen'),P=g=>db.collection('kassen/'+g+'/posten');
+  const horch=(q,f,err)=>q.onSnapshot(s=>{if(s.empty&&s.metadata.fromCache&&!s.metadata.hasPendingWrites)return;f(s.docs.map(d=>({...d.data(),id:d.id})))},err);
+  return{art:'geteilt',kassen:(f,e)=>horch(K,f,e),posten:(g,f,e)=>horch(P(g),f,e),
+    setK:(i,d)=>K.doc(i).set(d),updK:(i,d)=>K.doc(i).update(d),
+    async delK(i){const s=await P(i).get();for(const d of s.docs)await P(i).doc(d.id).delete();await K.doc(i).delete()},
+    setP:(g,i,d)=>P(g).doc(i).set(d),delP:(g,i)=>P(g).doc(i).delete()};
+}
+
+const S={kassen:null,posten:null,g:null,neu:false,ed:null,p:'',v:{g:{},a:{},b:{}},u:[]};
+let A,ab,tt;
+try{S.g=localStorage.getItem('gruppenkasse-offen')}catch{}
+const K=()=>S.kassen?.find(k=>k.id===S.g);
+const leute=()=>Object.entries(K()?.leute||{}).filter(([,p])=>p&&p.n).map(([id,p])=>({id,n:String(p.n),o:+p.o||0})).sort((a,b)=>a.o-b.o);
+const name=i=>leute().find(p=>p.id===i)?.n||'Unbekannt';
+const modus=()=>document.querySelector('[name=m]:checked').value;
+const text=(id,t)=>{$(id).textContent=t;$(id).hidden=!t};
+
+function toast(t,undo){$('ttext').textContent=t;$('tundo').hidden=!undo;$('tundo').onclick=()=>{$('toast').hidden=true;undo()};$('toast').hidden=false;clearTimeout(tt);tt=setTimeout(()=>$('toast').hidden=true,undo?8000:5000)}
+async function tu(f){try{await f();return true}catch(e){toast(e?.code==='quota_exceeded'?'Der Speicher dieser Seite ist voll.':e?.code==='invalid_argument'?'Nicht gespeichert: Dir fehlt das Recht zum Bearbeiten.':'Nicht gespeichert. Bitte versuch es gleich noch einmal.');return false}}
+
+function oeffne(id){
+  ab?.();ab=null;S.g=id;S.posten=null;S.neu=false;
+  try{localStorage.setItem('gruppenkasse-offen',id||'')}catch{}
+  if(id)ab=A.posten(id,l=>{if(S.g!==id)return;S.posten=l.sort((a,b)=>String(b.d).localeCompare(String(a.d))||b.at-a.at);zeichne()},()=>toast('Die Einträge sind gerade nicht erreichbar.'));
+  zeichne();
+}
+function wechsel(id){leeren();S.v={g:{},a:{},b:{}};$('q').value='';wegZu();oeffne(id)}
+
+function zeichne(){
+  if(!S.kassen)return;
+  $('laden').hidden=true;
+  const k=K(),start=S.neu||!k;
+  $('tabs').innerHTML=S.kassen.map(x=>`<button type="button" data-k="${esc(x.id)}" aria-current="${!start&&x.id===S.g}">${esc(x.name)}</button>`).join('');
+  $('neu').hidden=!S.kassen.length;$('nkab').hidden=!S.kassen.length;
+  $('start').hidden=!start;$('kasse').hidden=start;
+  if(start){beispiel();return}
+  const L=leute(),P=S.posten||[],B=bilanz(L,P);S.u=ausgleich(B.s);
+  $('name').textContent=k.name;$('gesamt').textContent=eur(B.summe);
+  const n=S.u.length;
+  $('satz').textContent=!S.posten?'Einträge werden geladen …':!P.length?'Noch keine Ausgaben. Trag unten die erste ein.':!n?'Alles ausgeglichen, niemand schuldet etwas.':n===1?'Eine Überweisung, dann seid ihr quitt.':`${['Zwei','Drei','Vier','Fünf','Sechs','Sieben','Acht'][n-2]||n} Überweisungen, dann seid ihr quitt.`;
+  $('bild').hidden=!n;bild();
+  $('ueb').innerHTML=S.u.map((x,i)=>`<li><span>${esc(name(x.von))} an ${esc(name(x.an))}</span><span class="zahl">${eur(x.c)}</span><button type="button" data-u="${i}">Ist bezahlt</button></li>`).join('');
+  $('pp').innerHTML=L.map(p=>`<tr><th scope="row">${esc(p.n)}</th><td class="zahl">${eur(B.ausg[p.id])}</td><td class="zahl">${eur(B.ant[p.id])}</td></tr>`).join('');
+  liste();felder(L);personen(L,k);
+}
+const bild=()=>{const L=leute();fluss($('fluss'),name,bilanz(L,S.posten||[]).s,S.u)};
+function beispiel(){const s={Lea:12980,Jonas:-6830,Mia:-3100,Emre:3100,Paul:-6150};fluss($('bsp'),i=>i,s,[{von:'Jonas',an:'Lea',c:6830},{von:'Paul',an:'Lea',c:6150},{von:'Mia',an:'Emre',c:3100}])}
+
+function liste(){
+  const q=$('q').value.trim().toLowerCase(),P=S.posten||[],L=leute();
+  $('q').hidden=P.length<6&&!q;
+  const zeile=e=>{
+    const z=e.k==='z',wer=Object.keys(e.v||{}).filter(i=>e.v[i]>0),alle=wer.length===L.length;
+    const fuer=alle?'für alle':'für '+wer.map(name).join(', ');
+    return{t:z?`${name(e.p)} an ${name(e.an)}`:e.t||'Ausgabe',s:[datum(e.d),z?'Rückzahlung':`${name(e.p)} hat bezahlt, ${fuer}${e.m==='a'?' (nach Anteilen)':e.m==='b'?' (nach Beträgen)':''}`].filter(Boolean).join(' · ')};
+  };
+  const r=P.map(e=>({e,...zeile(e)})).filter(x=>(x.t+' '+x.s).toLowerCase().includes(q));
+  $('liste').innerHTML=r.map(x=>`<li><b>${esc(x.t)}</b><span class="zahl">${eur(+x.e.c||0)}</span><small>${esc(x.s)}</small><div>${x.e.k==='z'?'':`<button type="button" data-e="${esc(x.e.id)}">Ändern</button>`}<button type="button" data-l="${esc(x.e.id)}">Löschen</button></div></li>`).join('')||`<li class="leise">${q?'Nichts gefunden.':'Hier erscheinen eure Ausgaben und Rückzahlungen.'}</li>`;
+}
+
+let fk='',pk='';
+function felder(L){
+  const m=modus(),key=S.g+m+S.ed+JSON.stringify(L);
+  if(key!==fk){
+    fk=key;const p=$('fp').value||S.p;
+    $('fp').innerHTML=L.map(x=>`<option value="${esc(x.id)}">${esc(x.n)}</option>`).join('');
+    if(L.some(x=>x.id===p))$('fp').value=p;
+    $('teile').innerHTML=L.map((x,i)=>m==='g'
+      ?`<li><label><input type="checkbox" id="v${i}" data-v="${esc(x.id)}" ${S.v.g[x.id]===false?'':'checked'}>${esc(x.n)}</label><output class="zahl"></output></li>`
+      :`<li><label>${esc(x.n)}<input type="text" inputmode="decimal" id="v${i}" data-v="${esc(x.id)}" value="${esc(S.v[m][x.id]??(m==='a'?'1':''))}" placeholder="0"></label>${m==='a'?'<output class="zahl"></output>':'<span>€</span>'}</li>`).join('');
+  }
+  vorschau();
+}
+function verteilung(){
+  const m=modus(),v={};let ok=true;
+  for(const p of leute()){
+    const r=S.v[m][p.id];
+    const w=m==='g'?(r===false?0:1):m==='a'?((r??'1').trim()===''?0:zahl(r??'1')):((r??'').trim()===''?0:cent(r));
+    if(Number.isNaN(w))ok=false;else if(w>0)v[p.id]=w;
+  }
+  return{m,v,ok};
+}
+function vorschau(){
+  const c=cent($('fc').value),{m,v,ok}=verteilung(),t=c>0&&ok?teile(c,v,S.ed||''):{};
+  document.querySelectorAll('#teile li').forEach(li=>{const o=li.querySelector('output');if(o)o.textContent=t[li.querySelector('input').dataset.v]?eur(t[li.querySelector('input').dataset.v]):''});
+  let r='';
+  if(m==='a')r='Zum Beispiel 2 für ein Paar, 0,5 für ein Kind, 0 für nicht dabei.';
+  if(m==='b'&&c>0&&ok){const d=c-Object.values(v).reduce((a,x)=>a+x,0);r=d>0?`Noch ${eur(d)} zu verteilen.`:d<0?`${eur(-d)} zu viel verteilt.`:'Genau aufgeteilt.'}
+  $('rest').textContent=r;
+}
+function leeren(){S.ed=null;$('ft').value=$('fc').value=$('fd').value='';S.v={g:{},a:{},b:{}};$('mg').checked=true;fk='';$('ftitel').textContent='Ausgabe eintragen';$('fok').textContent='Eintragen';$('fab').hidden=true;text('ff','')}
+function aendern(e){
+  leeren();S.ed=e.id;$('ft').value=e.t||'';$('fc').value=roh(+e.c||0);$('fd').value=e.d||'';
+  const m=['g','a','b'].includes(e.m)?e.m:'g';$('m'+m).checked=true;
+  for(const p of leute()){const w=+(e.v||{})[p.id]||0;S.v[m][p.id]=m==='g'?w>0:m==='a'?String(w).replace('.',','):w?roh(w):''}
+  modusTitel();felder(leute());$('fp').value=e.p;$('f').scrollIntoView({block:'start'});$('ft').focus({preventScroll:true});
+}
+function modusTitel(){if(S.ed){$('ftitel').textContent='Ausgabe ändern';$('fok').textContent='Änderung speichern';$('fab').hidden=false}}
+
+function personen(L,k){
+  if(document.activeElement!==$('kname'))$('kname').value=k.name;
+  const key=S.g+JSON.stringify(L);if(key===pk||$('leute').contains(document.activeElement)&&document.activeElement.matches('input'))return;
+  pk=key;$('leute').innerHTML=L.map((p,i)=>`<li><input id="n${i}" maxlength="40" data-n="${esc(p.id)}" value="${esc(p.n)}" aria-label="Name von ${esc(p.n)}"><button type="button" data-x="${esc(p.id)}" aria-label="${esc(p.n)} entfernen">Entfernen</button></li>`).join('');
+}
+const benutzt=i=>(S.posten||[]).some(e=>e.p===i||e.an===i||(e.v&&e.v[i]>0));
+
+/* Ereignisse */
+$('tabs').onclick=e=>{const b=e.target.closest('[data-k]');if(b)wechsel(b.dataset.k)};
+$('neu').onclick=()=>{S.neu=true;zeichne();$('nkname').focus()};
+$('nkab').onclick=()=>{S.neu=false;K()?zeichne():oeffne(S.kassen[0].id)};
+$('nk').onsubmit=async e=>{
+  e.preventDefault();
+  const n=$('nkname').value.trim(),l=[...new Set($('nkleute').value.split(/[,;\n]/).map(x=>x.trim().slice(0,40)).filter(Boolean))];
+  if(!n)return text('nkf','Gib der Kasse einen Namen.');
+  if(l.length<2)return text('nkf','Trag mindestens zwei Namen ein, mit Komma getrennt.');
+  text('nkf','');const id=neuId(),o={};l.forEach((x,i)=>o['p'+i+Math.random().toString(36).slice(2,7)]={n:x,o:i});
+  const b=e.submitter;if(b)b.disabled=true;
+  if(await tu(()=>A.setK(id,{name:n,leute:o,at:Date.now()}))){$('nk').reset();if(!S.kassen.some(k=>k.id===id))S.kassen.push({id,name:n,leute:o,at:Date.now()});wechsel(id);scrollTo(0,0)}
+  if(b)b.disabled=false;
+};
+$('f').oninput=e=>{const t=e.target;
+  if(t.dataset.v)S.v[modus()][t.dataset.v]=t.type==='checkbox'?t.checked:t.value;
+  if(t.name==='m')felder(leute());else vorschau()};
+$('f').onsubmit=async e=>{
+  e.preventDefault();
+  const c=cent($('fc').value),{m,v,ok}=verteilung(),s=Object.values(v).reduce((a,x)=>a+x,0);
+  if(!(c>0))return text('ff','Gib einen Betrag ein, zum Beispiel 12,50 oder 12,50+3,80.');
+  if(!ok)return text('ff','In der Aufteilung steht etwas, das keine Zahl ist.');
+  if(!s)return text('ff','Wähle mindestens eine Person, für die bezahlt wurde.');
+  if(m==='b'&&s!==c)return text('ff','Die Beträge ergeben zusammen nicht die Ausgabe. '+$('rest').textContent);
+  text('ff','');
+  const alt=S.ed&&S.posten.find(x=>x.id===S.ed),id=S.ed||neuId(),g=S.g,p=$('fp').value;
+  $('fok').disabled=true;
+  const gut=await tu(()=>A.setP(g,id,{t:$('ft').value.trim()||'Ausgabe',c,p,d:$('fd').value||heute(),m,v,at:alt?.at||Date.now()}));
+  $('fok').disabled=false;
+  if(gut){S.p=p;leeren();felder(leute());toast(alt?'Änderung gespeichert':'Eingetragen',()=>{if(alt){const{id:_,...d}=alt;tu(()=>A.setP(g,id,d))}else tu(()=>A.delP(g,id))})}
+};
+$('fab').onclick=()=>{leeren();felder(leute())};
+$('q').oninput=liste;
+$('liste').onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;const p=S.posten.find(x=>x.id===(b.dataset.e||b.dataset.l));if(!p)return;
+  if(b.dataset.e)return aendern(p);
+  const g=S.g,{id,...d}=p;if(S.ed===id){leeren();felder(leute())}
+  tu(()=>A.delP(g,id)).then(o=>o&&toast('Gelöscht',()=>tu(()=>A.setP(g,id,d))));
+};
+$('ueb').onclick=async e=>{
+  const b=e.target.closest('[data-u]');if(!b)return;const x=S.u[b.dataset.u],g=S.g,id=neuId();b.disabled=true;
+  if(await tu(()=>A.setP(g,id,{k:'z',p:x.von,an:x.an,c:x.c,d:heute(),at:Date.now()})))toast('Rückzahlung eingetragen',()=>tu(()=>A.delP(g,id)));else b.disabled=false;
+};
+$('kopie').onclick=async()=>{
+  const t=`${K().name}\nAusgaben gesamt: ${$('gesamt').textContent}\n\n`+S.u.map(x=>`${name(x.von)} an ${name(x.an)}: ${eur(x.c)}`).join('\n');
+  try{await navigator.clipboard.writeText(t);toast('Kopiert. Du kannst den Text jetzt in euren Chat einfügen.')}catch{toast('Kopieren hat dein Browser nicht erlaubt.')}
+};
+$('kname').onchange=e=>{const n=e.target.value.trim();if(n)tu(()=>A.updK(S.g,{name:n}));else e.target.value=K().name};
+$('leute').onchange=e=>{const i=e.target.dataset.n,n=e.target.value.trim(),p=leute().find(x=>x.id===i);if(!p)return;if(n)tu(()=>A.updK(S.g,{leute:{[i]:{n,o:p.o}}}));else e.target.value=p.n};
+$('leute').onclick=e=>{
+  const i=e.target.dataset.x;if(!i)return;const p=leute().find(x=>x.id===i),g=S.g;if(!p)return;
+  if(!S.posten)return;
+  if(benutzt(i))return toast(p.n+' steckt noch in Einträgen und kann nicht entfernt werden.');
+  if(leute().length<3)return toast('Eine Kasse braucht mindestens zwei Personen.');
+  tu(()=>A.updK(g,{leute:{[i]:null}})).then(o=>o&&toast(p.n+' entfernt',()=>tu(()=>A.updK(g,{leute:{[i]:{n:p.n,o:p.o}}}))));
+};
+$('plus').onsubmit=async e=>{e.preventDefault();const n=$('pneu').value.trim();if(!n)return;
+  if(leute().some(p=>p.n.toLowerCase()===n.toLowerCase()))return toast(n+' ist schon dabei.');
+  if(await tu(()=>A.updK(S.g,{leute:{['p'+neuId()]:{n,o:Math.max(0,...leute().map(p=>p.o))+1}}})))$('pneu').value=''};
+let sicher;
+function wegZu(){clearTimeout(sicher);sicher=0;$('weg').textContent='Kasse löschen'}
+$('weg').onclick=async()=>{
+  if(!sicher){$('weg').textContent='Wirklich mit allen Einträgen löschen?';sicher=setTimeout(wegZu,5000);return}
+  wegZu();const g=S.g;
+  if(await tu(()=>A.delK(g))){toast('Kasse gelöscht');S.kassen=S.kassen.filter(k=>k.id!==g);wechsel(S.kassen[0]?.id||null)}
+};
+const ro=new ResizeObserver(()=>{if(!S.kassen)return;$('start').hidden?bild():beispiel()});ro.observe(document.body);
+
+/* Start */
+function boot(d){
+  if(d&&d.f){S.g=d.g||S.g;S.neu=!!d.neu;S.ed=d.ed;S.v=d.v||S.v;S.p=d.p||'';for(const i in d.f)if($(i))$(i).value=d.f[i];if($('m'+d.m))$('m'+d.m).checked=true;modusTitel()}
+  const uhr=setTimeout(()=>{if(!S.kassen)$('laden').textContent='Das Laden dauert länger als sonst. Die Seite versucht es weiter.'},10000);
+  const an=a=>{A=a;
+    $('ort').textContent=a.art==='geteilt'?'Diese Kassen sieht jeder, mit dem du die Seite teilst. Wer selbst eintragen soll, braucht das Recht zum Bearbeiten.':'Diese Kassen sind nur in diesem Browser gespeichert.';
+    a.kassen(l=>{clearTimeout(uhr);const erst=!S.kassen;S.kassen=l.sort((x,y)=>(x.at||0)-(y.at||0));
+      if(erst||!K()&&!S.neu){const n=S.neu;if(l.length)oeffne(K()?S.g:l[l.length-1].id);if(n){S.neu=true}}
+      zeichne()},()=>{clearTimeout(uhr);if(!S.kassen)$('laden').textContent='Die Kassen sind gerade nicht erreichbar. Lade die Seite später noch einmal.';else toast('Die Verbindung zur Kasse ist unterbrochen.')})};
+  if(claude?.use)claude.use('db').then(db=>an(db?geteilt(db):lokal()),()=>an(lokal()));else an(lokal());
+}
+const h=claude?.hot;
+h?.snapshot?.(()=>({g:S.g,neu:S.neu,ed:S.ed,v:S.v,p:$('fp').value,m:modus(),f:Object.fromEntries(['ft','fc','fd','q','nkname','nkleute','pneu'].map(i=>[i,$(i).value]))}));
+h?.ready?h.ready(boot):boot(h?.data??{});
+}
+</script>
+</body>
+</html>
