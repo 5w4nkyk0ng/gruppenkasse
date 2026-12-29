@@ -5,6 +5,7 @@ Kleines Werkzeug für gemeinsame Ausgaben: Reise, WG, Feier. Eintragen, wer was 
 ## Funktionen
 
 - Mehrere Kassen mit beliebigen Personen
+- Ausgaben in Euro oder schwedischen Kronen, den Kurs gibt man selbst ein
 - Aufteilen gleichmäßig, nach Anteilen oder nach festen Beträgen
 - Flussbild der offenen Beträge
 - Rückzahlungen eintragen, Abrechnung als Text kopieren
@@ -21,4 +22,6 @@ Kleines Werkzeug für gemeinsame Ausgaben: Reise, WG, Feier. Eintragen, wer was 
 
 ## Berechnung
 
-Alle Beträge werden in ganzen Cent gerechnet. Bis 15 Personen mit offenem Saldo ist die Zahl der Überweisungen die kleinstmögliche, darüber wird sie angenähert.
+Alle Beträge werden in ganzen Cent gerechnet. Kronen werden beim Speichern mit dem eingegebenen Kurs in Euro umgerechnet, der Kurs bleibt am Eintrag stehen. Bis 15 Personen mit offenem Saldo ist die Zahl der Überweisungen die kleinstmögliche, darüber wird sie angenähert.
+
+Die Rechnung prüft `node test.mjs`.

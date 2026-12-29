@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Gruppenkasse</title>
-<meta name="claude:search" content="Gemeinsame Kasse für Gruppen, die Ausgaben teilen: Reise, WG, Feier. Man trägt ein, wer was bezahlt hat, teilt gleich, nach Anteilen oder nach Beträgen auf und sieht als Flussdiagramm, wer wem wie viel schuldet, mit möglichst wenigen Überweisungen. Dunkles, ruhiges Design in Petrol. Auch: Ausgaben teilen, Kostenteiler, Schuldenrechner, expense splitter, ähnlich wie Splitwise oder Tricount.">
+<meta name="claude:search" content="Gemeinsame Kasse für Gruppen, die Ausgaben teilen: Reise, WG, Feier. Man trägt ein, wer was bezahlt hat, in Euro oder in schwedischen Kronen mit selbst eingegebenem Kurs, teilt gleich, nach Anteilen oder nach Beträgen auf und sieht als Flussdiagramm, wer wem wie viel schuldet, mit möglichst wenigen Überweisungen. Dunkles, ruhiges Design in Petrol. Auch: Ausgaben teilen, Kostenteiler, Schuldenrechner, expense splitter, ähnlich wie Splitwise oder Tricount.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Chivo:wght@400;600;700&family=Chivo+Mono:wght@400;600&display=swap">
 <style>
@@ -118,8 +118,11 @@ fieldset{border:0;margin:0;padding:0}legend{font-weight:600;font-size:15px;paddi
   <form id="f" autocomplete="off">
     <h2 id="ftitel">Ausgabe eintragen</h2>
     <label>Wofür?<input id="ft" maxlength="80" placeholder="Einkauf, Tanken, Pizza"></label>
-    <label class="halb">Betrag in Euro<input id="fc" class="zahl" inputmode="text" maxlength="60" placeholder="0,00"></label>
-    <label class="halb">Bezahlt von<select id="fp"></select></label>
+    <label class="halb">Betrag<input id="fc" class="zahl" inputmode="text" maxlength="60" placeholder="0,00"></label>
+    <label class="halb">Währung<select id="fw"><option value="EUR">Euro (€)</option><option value="SEK">Kronen (kr)</option></select></label>
+    <div id="fkurs" hidden><label>Kurs: 1 € sind wie viele Kronen?<input id="fs" class="zahl" inputmode="decimal" maxlength="12" placeholder="z. B. 11,23"></label>
+      <output id="feuro" class="leise" style="display:block;font-size:14px;margin-top:8px"></output></div>
+    <label>Bezahlt von<select id="fp"></select></label>
     <label>Datum (leer heißt heute)<input id="fd" type="date"></label>
     <fieldset><legend>Aufteilen</legend><div class="wahl">
       <label><input type="radio" name="m" id="mg" value="g" checked>Gleich</label>
@@ -168,6 +171,8 @@ const $=i=>document.getElementById(i), claude=window.claude;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
 const eur=c=>(c/100).toLocaleString('de-DE',{style:'currency',currency:'EUR'});
 const roh=c=>(c/100).toLocaleString('de-DE',{minimumFractionDigits:2,useGrouping:false});
+const kr=c=>(c/100).toLocaleString('de-DE',{minimumFractionDigits:2})+'\u00a0kr';
+const komma=n=>String(n).replace('.',',');
 const neuId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const heute=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 const datum=s=>{const m=/^(\d{4})-(\d\d)-(\d\d)$/.exec(s||'');return m?new Date(+m[1],m[2]-1,+m[3]).toLocaleDateString('de-DE',{day:'numeric',month:'short',year:+m[1]===new Date().getFullYear()?undefined:'numeric'}):''};
@@ -180,6 +185,9 @@ function zahl(s){
   return /^\d+(\.\d*)?$|^\.\d+$/.test(s)?+s:NaN;
 }
 const cent=s=>String(s).split('+').reduce((a,x)=>a+Math.round(zahl(x)*100),0);
+/* Kurs: Kronen je Euro. Nicht zahl(), das läse 11.234 als elftausend */
+const kursZahl=s=>{s=String(s).trim().replace(',','.');return /^\d+(\.\d+)?$/.test(s)&&+s>0?+s:NaN};
+const inEuro=(oere,kurs)=>Math.round(oere/kurs);
 function teile(c,v,salz){
   const k=Object.keys(v).filter(i=>v[i]>0).sort(), W=k.reduce((a,i)=>a+v[i],0), r={};
   if(!W)return r;
@@ -318,22 +326,26 @@ function liste(){
   const zeile=e=>{
     const z=e.k==='z',wer=Object.keys(e.v||{}).filter(i=>e.v[i]>0),alle=wer.length===L.length;
     const fuer=alle?'für alle':'für '+wer.map(name).join(', ');
-    return{t:z?`${name(e.p)} an ${name(e.an)}`:e.t||'Ausgabe',s:[datum(e.d),z?'Rückzahlung':`${name(e.p)} hat bezahlt, ${fuer}${e.m==='a'?' (nach Anteilen)':e.m==='b'?' (nach Beträgen)':''}`].filter(Boolean).join(' · ')};
+    return{t:z?`${name(e.p)} an ${name(e.an)}`:e.t||'Ausgabe',s:[datum(e.d),z?'Rückzahlung':`${name(e.p)} hat bezahlt, ${fuer}${e.m==='a'?' (nach Anteilen)':e.m==='b'?' (nach Beträgen)':''}`,e.sek&&`${kr(+e.sek)} zum Kurs 1 € = ${komma(e.kurs)} kr`].filter(Boolean).join(' · ')};
   };
   const r=P.map(e=>({e,...zeile(e)})).filter(x=>(x.t+' '+x.s).toLowerCase().includes(q));
   $('liste').innerHTML=r.map(x=>`<li><b>${esc(x.t)}</b><span class="zahl">${eur(+x.e.c||0)}</span><small>${esc(x.s)}</small><div>${x.e.k==='z'?'':`<button type="button" data-e="${esc(x.e.id)}">Ändern</button>`}<button type="button" data-l="${esc(x.e.id)}">Löschen</button></div></li>`).join('')||`<li class="leise">${q?'Nichts gefunden.':'Hier erscheinen eure Ausgaben und Rückzahlungen.'}</li>`;
 }
 
+const kronen=()=>$('fw').value==='SEK';
+/* b: wie eingetippt (Cent oder Öre), c: in Euro-Cent */
+function betrag(){const b=cent($('fc').value),kurs=kursZahl($('fs').value);return{b,kurs,c:kronen()?inEuro(b,kurs):b}}
 let fk='',pk='';
 function felder(L){
-  const m=modus(),key=S.g+m+S.ed+JSON.stringify(L);
+  $('fkurs').hidden=!kronen();
+  const m=modus(),key=S.g+m+S.ed+kronen()+JSON.stringify(L);
   if(key!==fk){
     fk=key;const p=$('fp').value||S.p;
     $('fp').innerHTML=L.map(x=>`<option value="${esc(x.id)}">${esc(x.n)}</option>`).join('');
     if(L.some(x=>x.id===p))$('fp').value=p;
     $('teile').innerHTML=L.map((x,i)=>m==='g'
       ?`<li><label><input type="checkbox" id="v${i}" data-v="${esc(x.id)}" ${S.v.g[x.id]===false?'':'checked'}>${esc(x.n)}</label><output class="zahl"></output></li>`
-      :`<li><label>${esc(x.n)}<input type="text" inputmode="decimal" id="v${i}" data-v="${esc(x.id)}" value="${esc(S.v[m][x.id]??(m==='a'?'1':''))}" placeholder="0"></label>${m==='a'?'<output class="zahl"></output>':'<span>€</span>'}</li>`).join('');
+      :`<li><label>${esc(x.n)}<input type="text" inputmode="decimal" id="v${i}" data-v="${esc(x.id)}" value="${esc(S.v[m][x.id]??(m==='a'?'1':''))}" placeholder="0"></label>${m==='a'?'<output class="zahl"></output>':`<span>${kronen()?'kr':'€'}</span>`}</li>`).join('');
   }
   vorschau();
 }
@@ -347,16 +359,16 @@ function verteilung(){
   return{m,v,ok};
 }
 function vorschau(){
-  const c=cent($('fc').value),{m,v,ok}=verteilung(),t=c>0&&ok?teile(c,v,S.ed||''):{};
+  const{b,c}=betrag(),{m,v,ok}=verteilung(),g=kronen()?kr:eur,t=c>0&&ok?teile(c,v,S.ed||''):{};
   document.querySelectorAll('#teile li').forEach(li=>{const o=li.querySelector('output');if(o)o.textContent=t[li.querySelector('input').dataset.v]?eur(t[li.querySelector('input').dataset.v]):''});
   let r='';
   if(m==='a')r='Zum Beispiel 2 für ein Paar, 0,5 für ein Kind, 0 für nicht dabei.';
-  if(m==='b'&&c>0&&ok){const d=c-Object.values(v).reduce((a,x)=>a+x,0);r=d>0?`Noch ${eur(d)} zu verteilen.`:d<0?`${eur(-d)} zu viel verteilt.`:'Genau aufgeteilt.'}
-  $('rest').textContent=r;
+  if(m==='b'&&b>0&&ok){const d=b-Object.values(v).reduce((a,x)=>a+x,0);r=d>0?`Noch ${g(d)} zu verteilen.`:d<0?`${g(-d)} zu viel verteilt.`:'Genau aufgeteilt.'}
+  $('rest').textContent=r;$('feuro').textContent=c>0?`Das sind ${eur(c)}.`:'';
 }
-function leeren(){S.ed=null;$('ft').value=$('fc').value=$('fd').value='';S.v={g:{},a:{},b:{}};$('mg').checked=true;fk='';$('ftitel').textContent='Ausgabe eintragen';$('fok').textContent='Eintragen';$('fab').hidden=true;text('ff','')}
+function leeren(){S.ed=null;$('ft').value=$('fc').value=$('fd').value=$('fs').value='';$('fw').value='EUR';S.v={g:{},a:{},b:{}};$('mg').checked=true;fk='';$('ftitel').textContent='Ausgabe eintragen';$('fok').textContent='Eintragen';$('fab').hidden=true;text('ff','')}
 function aendern(e){
-  leeren();S.ed=e.id;$('ft').value=e.t||'';$('fc').value=roh(+e.c||0);$('fd').value=e.d||'';
+  leeren();S.ed=e.id;$('ft').value=e.t||'';$('fc').value=roh(+(e.sek||e.c)||0);if(e.sek){$('fw').value='SEK';$('fs').value=komma(e.kurs)}$('fd').value=e.d||'';
   const m=['g','a','b'].includes(e.m)?e.m:'g';$('m'+m).checked=true;
   for(const p of leute()){const w=+(e.v||{})[p.id]||0;S.v[m][p.id]=m==='g'?w>0:m==='a'?String(w).replace('.',','):w?roh(w):''}
   modusTitel();felder(leute());$('fp').value=e.p;$('f').scrollIntoView({block:'start'});$('ft').focus({preventScroll:true});
@@ -386,18 +398,21 @@ $('nk').onsubmit=async e=>{
 };
 $('f').oninput=e=>{const t=e.target;
   if(t.dataset.v)S.v[modus()][t.dataset.v]=t.type==='checkbox'?t.checked:t.value;
-  if(t.name==='m')felder(leute());else vorschau()};
+  if(t.id==='fw'&&kronen()&&!$('fs').value)$('fs').value=komma(S.posten?.find(x=>x.sek)?.kurs??'');
+  if(t.name==='m'||t.id==='fw')felder(leute());else vorschau()};
 $('f').onsubmit=async e=>{
   e.preventDefault();
-  const c=cent($('fc').value),{m,v,ok}=verteilung(),s=Object.values(v).reduce((a,x)=>a+x,0);
-  if(!(c>0))return text('ff','Gib einen Betrag ein, zum Beispiel 12,50 oder 12,50+3,80.');
+  const{b,kurs,c}=betrag(),{m,v,ok}=verteilung(),s=Object.values(v).reduce((a,x)=>a+x,0);
+  if(!(b>0))return text('ff','Gib einen Betrag ein, zum Beispiel 12,50 oder 12,50+3,80.');
+  if(kronen()&&!kurs)return text('ff','Gib den Kurs ein, zum Beispiel 11,23, wenn 1 € 11,23 Kronen sind.');
+  if(!(c>0))return text('ff','Umgerechnet ist das weniger als ein Cent. Prüfe Betrag und Kurs.');
   if(!ok)return text('ff','In der Aufteilung steht etwas, das keine Zahl ist.');
   if(!s)return text('ff','Wähle mindestens eine Person, für die bezahlt wurde.');
-  if(m==='b'&&s!==c)return text('ff','Die Beträge ergeben zusammen nicht die Ausgabe. '+$('rest').textContent);
+  if(m==='b'&&s!==b)return text('ff','Die Beträge ergeben zusammen nicht die Ausgabe. '+$('rest').textContent);
   text('ff','');
   const alt=S.ed&&S.posten.find(x=>x.id===S.ed),id=S.ed||neuId(),g=S.g,p=$('fp').value;
   $('fok').disabled=true;
-  const gut=await tu(()=>A.setP(g,id,{t:$('ft').value.trim()||'Ausgabe',c,p,d:$('fd').value||heute(),m,v,at:alt?.at||Date.now()}));
+  const gut=await tu(()=>A.setP(g,id,{t:$('ft').value.trim()||'Ausgabe',c,...(kronen()?{sek:b,kurs}:{}),p,d:$('fd').value||heute(),m,v,at:alt?.at||Date.now()}));
   $('fok').disabled=false;
   if(gut){S.p=p;leeren();felder(leute());toast(alt?'Änderung gespeichert':'Eingetragen',()=>{if(alt){const{id:_,...d}=alt;tu(()=>A.setP(g,id,d))}else tu(()=>A.delP(g,id))})}
 };
@@ -450,7 +465,7 @@ function boot(d){
   if(claude?.use)claude.use('db').then(db=>an(db?geteilt(db):lokal()),()=>an(lokal()));else an(lokal());
 }
 const h=claude?.hot;
-h?.snapshot?.(()=>({g:S.g,neu:S.neu,ed:S.ed,v:S.v,p:$('fp').value,m:modus(),f:Object.fromEntries(['ft','fc','fd','q','nkname','nkleute','pneu'].map(i=>[i,$(i).value]))}));
+h?.snapshot?.(()=>({g:S.g,neu:S.neu,ed:S.ed,v:S.v,p:$('fp').value,m:modus(),f:Object.fromEntries(['ft','fc','fw','fs','fd','q','nkname','nkleute','pneu'].map(i=>[i,$(i).value]))}));
 h?.ready?h.ready(boot):boot(h?.data??{});
 }
 </script>
